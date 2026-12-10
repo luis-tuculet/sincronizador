@@ -21,9 +21,16 @@ Este documento define las entidades y reglas de negocio para sincronizar **SIU-G
    - **Individuales:** sincronizar una única aula, una comisión específica o un usuario puntual.
 
 ## 3. Decisiones Técnicas Confirmadas
-- [x] **Stack técnico:** **PHP 8.2+** (mismo ecosistema que Moodle y SIU-Guaraní), con Composer y arquitectura desacoplada por capas (`Core/SyncEngine` + `Clients` + `CLI` + `Web UI`).
-- [x] **Origen de datos en SIU-Guaraní:** **API REST de SIU-Guaraní 3**.
-- [x] **Integración con Moodle:** **Moodle Web Services (API REST oficial)** (`core_course_get_categories`, `core_course_create_categories`, `core_course_get_courses_by_field`, `core_course_create_courses`, `core_user_get_users`, `core_user_create_users`, `core_user_update_users`, `enrol_manual_enrol_users`, `enrol_manual_unenrol_users`, `core_group_get_course_groups`, `core_group_create_groups`, `core_group_add_group_members`).
+- [x] **Stack técnico:** **PHP 8.2+** sobre **XAMPP** en desarrollo local (sin Docker), con arquitectura desacoplada por capas (`Core/SyncEngine` + `Adapters` + `CLI` + `Web UI`).
+- [x] **Origen de datos:** **SIU-Guaraní 3.22** vía **API REST** (desacoplado mediante interfaz `GuaraniAdapterInterface`, con `GuaraniRestAdapter` y `GuaraniMockAdapter` para pruebas locales).
+- [x] **Destino:** **Moodle 5.x** vía **Moodle Web Services (API REST oficial)** (desacoplado mediante `MoodleAdapterInterface`, con `MoodleRestAdapter` y `MoodleMockAdapter`):
+  - Categorías: `core_course_get_categories`, `core_course_create_categories`
+  - Cursos: `core_course_get_courses_by_field`, `core_course_create_courses`
+  - Usuarios: `core_user_get_users`, `core_user_create_users`, `core_user_update_users`
+  - Matriculaciones y suspensiones: `core_enrol_get_enrolled_users`, `enrol_manual_enrol_users` (con `suspend=1` para bajas)
+  - Grupos: `core_group_get_course_groups`, `core_group_create_groups`, `core_group_add_group_members`, `core_group_delete_group_members`
+- [x] **Identificador único de usuario:** **DNI en `username`** (normalizado en minúsculas sin puntos/espacios) y `idnumber` estable para idempotencia.
+- [x] **Política de bajas:** **Suspender matrícula** (`suspend = 1` en `enrol_manual_enrol_users`), conservando historial y calificaciones del estudiante en Moodle.
 - [x] **Modo de operación:** **Motor reutilizable** consumido tanto desde **CLI** (tareas programadas/masivas + `--dry-run`) como desde un **panel web interno** (acciones masivas e individuales con vista previa de cambios antes de aplicar).
 
 ## 4. Arquitectura Propuesta (Capas)
@@ -45,8 +52,6 @@ src/
 ```
 
 ## 5. Decisiones Pendientes por Definir en Equipo
-- [ ] **Versión exacta de PHP objetivo en servidor** (ej. PHP 8.2 / 8.3) y **versión de Moodle** (4.x / 5.x).
-- [ ] **Endpoints disponibles en la instancia de SIU-Guaraní 3** (documentación Swagger/OpenAPI o lista de recursos habilitados en la UNM).
-- [ ] **Convención de `idnumber` en Moodle:** clave única determinística para garantizar idempotencia en categorías, cursos, grupos y usuarios.
-- [ ] **Política de bajas/desmatriculaciones:** suspender matrícula vs. desmatricular vs. solo altas/actualizaciones.
-- [ ] **Persistencia de agrupaciones personalizadas:** dónde guardar las reglas de "materias de distintas carreras → 1 aula" y "comisiones → grupos" (ej. SQLite local o archivo JSON versionable/editable desde el panel web).
+- [ ] **Endpoints exactos habilitados en SIU-Guaraní 3.22 (UNM):** confirmar rutas/parámetros reales de la instancia para completar el mapeo en `GuaraniRestAdapter`.
+- [ ] **Convención de `idnumber` para cursos, categorías y grupos:** (propuesta inicial implementada: `ciclo:{anio}-{periodo}`, `aula:{codigo}`, `grupo:{comision_id}`).
+- [ ] **IDs de roles en Moodle 5.x:** confirmar los `roleid` institucionales (por defecto en Moodle: `5` = Estudiante, `3` = Profesor editor, `4` = Profesor sin permiso de edición).

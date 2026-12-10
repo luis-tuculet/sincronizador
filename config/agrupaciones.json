@@ -1,0 +1,19 @@
+{
+  "materias_inter_carrera": [
+    {
+      "aula_idnumber": "aula:AM1-COMUN",
+      "aula_shortname": "AM1-COMUN",
+      "aula_fullname": "Análisis Matemático I - Común",
+      "materias_codigos": ["ING-AM1", "AMB-AM1"],
+      "crear_grupos_por_comision": true
+    }
+  ],
+  "comisiones_como_grupos": [
+    {
+      "materia_codigo": "ING-ALG",
+      "aula_idnumber": "aula:ING-ALG",
+      "aula_shortname": "ING-ALG",
+      "aula_fullname": "Algoritmos y Programación"
+    }
+  ]
+}

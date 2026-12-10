@@ -3,12 +3,13 @@
 > Este archivo es la **fuente única de verdad** para agentes de IA (Antigravity y Claude Code / Claude Team). `CLAUDE.md` importa este archivo directamente.
 
 ## 1. Objetivo y Stack del Proyecto
-Desarrollar un sistema en **PHP 8.2+** (con **motor reutilizable + CLI + panel web interno**) para sincronizar datos académicos desde la **API REST de SIU-Guaraní 3** hacia **Moodle Web Services (API REST oficial)**, cubriendo:
-- **Usuarios** (docentes, estudiantes y roles institucionales).
+Desarrollar un sistema en **PHP 8.2+** sobre **XAMPP** en desarrollo local (sin Docker), con **motor reutilizable + CLI + panel web interno**, para sincronizar datos académicos desde la **API REST de SIU-Guaraní 3.22** hacia **Moodle 5.x (Web Services REST API oficial)**, cubriendo:
+- **Usuarios** (docentes, estudiantes y roles institucionales) identificados por **DNI en `username`**.
 - **Ciclos Lectivos** (períodos/categorías de cursos).
 - **Materias** y **Comisiones**.
 - **Migración flexible de comisiones:** múltiples comisiones de una materia pueden mapearse como **grupos** dentro de una misma aula de Moodle.
 - **Agrupación inter-carrera:** múltiples materias pertenecientes a **diferentes carreras** pueden agruparse y migrarse a una **única aula** compartida en Moodle.
+- **Política de bajas:** las bajas en Guaraní **suspenden la matrícula** en Moodle (`suspend = 1` en `enrol_manual_enrol_users`), preservando calificaciones e historial.
 - **Modos de ejecución:** soporte tanto para **acciones masivas** (por ciclo lectivo, carrera o lote) como para **acciones individuales** (una materia, comisión o usuario puntual), siempre con **vista previa / dry-run** previa a aplicar cambios.
 
 ## 2. Reglas de Seguridad y Datos Sensibles

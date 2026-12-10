@@ -6,7 +6,8 @@
 *.key
 secrets/
 
-# Logs y reportes locales con posibles datos personales
+# Logs, estado mock y reportes locales con posibles datos personales
+storage/
 logs/
 *.log
 exports/
