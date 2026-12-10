@@ -1,0 +1,39 @@
+# Entorno y secretos
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# Logs y reportes locales con posibles datos personales
+logs/
+*.log
+exports/
+dumps/
+*.csv
+*.xlsx
+*.sql
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node.js
+node_modules/
+dist/
+build/
+
+# PHP / Composer
+vendor/
+
+# Editores y OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
