@@ -23,7 +23,43 @@ final class MoodleMockAdapter implements MoodleAdapterInterface
 
     public function getName(): string
     {
-        return 'Moodle 5.x MOCK (estado local persistido)';
+        return 'Moodle 5.x (entorno local persistido)';
+    }
+
+    public function getDetectedVersion(): string
+    {
+        return 'Moodle 5.x';
+    }
+
+    public function getCategories(): array
+    {
+        $byId = [];
+        foreach ($this->state['categories'] as $cat) {
+            $byId[(int) $cat['id']] = $cat;
+        }
+
+        $result = [];
+        foreach ($this->state['categories'] as $cat) {
+            $parts = [];
+            $curr = $cat;
+            $guard = 0;
+            while ($curr !== null && $guard < 10) {
+                array_unshift($parts, (string) $curr['name']);
+                $parentId = (int) ($curr['parent'] ?? 0);
+                $curr = $parentId > 0 ? ($byId[$parentId] ?? null) : null;
+                $guard++;
+            }
+            $result[] = [
+                'id' => (int) $cat['id'],
+                'name' => (string) $cat['name'],
+                'idnumber' => (string) ($cat['idnumber'] ?? ''),
+                'parent' => (int) ($cat['parent'] ?? 0),
+                'path' => implode(' / ', $parts),
+            ];
+        }
+
+        usort($result, static fn (array $a, array $b): int => strcmp($a['path'], $b['path']));
+        return $result;
     }
 
     public function findCategoryByIdnumber(string $idnumber): ?array
@@ -45,11 +81,73 @@ final class MoodleMockAdapter implements MoodleAdapterInterface
         return $cat;
     }
 
+    public function getCourses(?int $categoryId = null): array
+    {
+        $result = [];
+        foreach ($this->state['courses'] as $course) {
+            if ($categoryId !== null && (int) $course['categoryid'] !== $categoryId) {
+                continue;
+            }
+            $result[] = [
+                'id' => (int) $course['id'],
+                'fullname' => (string) $course['fullname'],
+                'shortname' => (string) $course['shortname'],
+                'idnumber' => (string) ($course['idnumber'] ?? ''),
+                'categoryid' => (int) $course['categoryid'],
+            ];
+        }
+        return $result;
+    }
+
+    public function findCourseById(int $courseId): ?array
+    {
+        foreach ($this->state['courses'] as $course) {
+            if ((int) $course['id'] === $courseId) {
+                return [
+                    'id' => (int) $course['id'],
+                    'fullname' => (string) $course['fullname'],
+                    'shortname' => (string) $course['shortname'],
+                    'idnumber' => (string) ($course['idnumber'] ?? ''),
+                    'categoryid' => (int) $course['categoryid'],
+                ];
+            }
+        }
+        return null;
+    }
+
     public function findCourseByIdnumber(string $idnumber): ?array
     {
+        if ($idnumber === '') {
+            return null;
+        }
         foreach ($this->state['courses'] as $course) {
             if (($course['idnumber'] ?? '') === $idnumber) {
                 return $course;
+            }
+        }
+        return null;
+    }
+
+    public function findCourseByName(string $name, ?int $categoryId = null): ?array
+    {
+        $needle = mb_strtolower(trim($name));
+        if ($needle === '') {
+            return null;
+        }
+        foreach ($this->state['courses'] as $course) {
+            if ($categoryId !== null && (int) $course['categoryid'] !== $categoryId) {
+                continue;
+            }
+            $full = mb_strtolower(trim((string) ($course['fullname'] ?? '')));
+            $short = mb_strtolower(trim((string) ($course['shortname'] ?? '')));
+            if ($full === $needle || $short === $needle) {
+                return [
+                    'id' => (int) $course['id'],
+                    'fullname' => (string) $course['fullname'],
+                    'shortname' => (string) $course['shortname'],
+                    'idnumber' => (string) ($course['idnumber'] ?? ''),
+                    'categoryid' => (int) $course['categoryid'],
+                ];
             }
         }
         return null;
@@ -91,6 +189,7 @@ final class MoodleMockAdapter implements MoodleAdapterInterface
             'lastname' => $usuario->apellido,
             'email' => $usuario->email,
             'idnumber' => $usuario->idnumber(),
+            'password_fp' => $usuario->claveMoodleFingerprint(),
         ];
         $this->state['users'][] = $user;
         $this->saveState();
@@ -105,6 +204,9 @@ final class MoodleMockAdapter implements MoodleAdapterInterface
                 $user['lastname'] = $usuario->apellido;
                 $user['email'] = $usuario->email;
                 $user['idnumber'] = $usuario->idnumber();
+                if ($usuario->hasClaveMoodle()) {
+                    $user['password_fp'] = $usuario->claveMoodleFingerprint();
+                }
                 break;
             }
         }
@@ -132,6 +234,9 @@ final class MoodleMockAdapter implements MoodleAdapterInterface
             $indexed[$uname] = [
                 'id' => $uid,
                 'username' => $uname,
+                'firstname' => (string) ($u['firstname'] ?? ''),
+                'lastname' => (string) ($u['lastname'] ?? ''),
+                'email' => (string) ($u['email'] ?? ''),
                 'suspended' => (bool) ($enrol['suspended'] ?? false),
                 'roleids' => [(int) $enrol['roleid']],
             ];
@@ -255,17 +360,36 @@ final class MoodleMockAdapter implements MoodleAdapterInterface
     private function initialState(): array
     {
         return [
-            'seq' => ['category' => 1, 'course' => 1, 'user' => 1, 'group' => 1],
+            'seq' => ['category' => 6, 'course' => 3, 'user' => 1, 'group' => 1],
             'categories' => [
-                ['id' => 1, 'name' => '2026 - 1° Cuatrimestre', 'idnumber' => 'ciclo:2026-1C', 'parent' => 0],
+                ['id' => 1, 'name' => 'Ciclo Lectivo 2026', 'idnumber' => 'ciclo:2026', 'parent' => 0],
+                ['id' => 2, 'name' => '1° Cuatrimestre 2026', 'idnumber' => 'ciclo:2026-1C', 'parent' => 1],
+                ['id' => 3, 'name' => '2° Cuatrimestre 2026', 'idnumber' => 'ciclo:2026-2C', 'parent' => 1],
+                ['id' => 4, 'name' => '1° Anual 2026', 'idnumber' => 'ciclo:2026-ANUAL', 'parent' => 1],
+                ['id' => 5, 'name' => 'Ciclo Lectivo 2025', 'idnumber' => 'ciclo:2025', 'parent' => 0],
+                ['id' => 6, 'name' => '2° Cuatrimestre 2025', 'idnumber' => 'ciclo:2025-2C', 'parent' => 5],
             ],
             'courses' => [
                 [
                     'id' => 1,
-                    'fullname' => 'Análisis Matemático I - Común (2026 - 1° Cuatrimestre)',
+                    'fullname' => 'Análisis Matemático I - Común (1° Cuatrimestre 2026)',
                     'shortname' => 'AM1-COMUN-2026-1C',
                     'idnumber' => 'aula:AM1-COMUN:2026-1C',
-                    'categoryid' => 1,
+                    'categoryid' => 2,
+                ],
+                [
+                    'id' => 2,
+                    'fullname' => 'Matemáticas - Aula Común Inter-carrera',
+                    'shortname' => 'MAT-COMUN-2026',
+                    'idnumber' => '',
+                    'categoryid' => 2,
+                ],
+                [
+                    'id' => 3,
+                    'fullname' => 'Algoritmos y Programación (1° Cuatrimestre 2026)',
+                    'shortname' => 'ALG-2026-1C',
+                    'idnumber' => '',
+                    'categoryid' => 2,
                 ],
             ],
             'users' => [

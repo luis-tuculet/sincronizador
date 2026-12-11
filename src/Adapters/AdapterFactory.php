@@ -16,9 +16,12 @@ final class AdapterFactory
 {
     public static function createGuarani(Config $config): GuaraniAdapterInterface
     {
-        return $config->adapterMode === 'rest'
-            ? new GuaraniRestAdapter($config)
-            : new GuaraniMockAdapter();
+        if ($config->adapterMode === 'rest') {
+            return new GuaraniRestAdapter($config);
+        }
+
+        $linksFile = $config->projectRoot . DIRECTORY_SEPARATOR . 'storage' . DIRECTORY_SEPARATOR . 'mock-guarani-links.json';
+        return new GuaraniMockAdapter($linksFile);
     }
 
     public static function createMoodle(Config $config): MoodleAdapterInterface

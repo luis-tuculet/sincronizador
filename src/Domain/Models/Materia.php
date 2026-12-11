@@ -12,6 +12,8 @@ final class Materia
         public readonly string $nombre,
         public readonly string $carreraCodigo,
         public readonly string $carreraNombre,
+        public readonly string $departamentoCodigo = 'GEN',
+        public readonly string $departamentoNombre = 'General',
     ) {
     }
 }

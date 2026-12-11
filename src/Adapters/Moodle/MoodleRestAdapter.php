@@ -9,11 +9,24 @@ use App\Config\Config;
 use App\Domain\Models\Usuario;
 
 /**
- * Adaptador oficial para Moodle 5.x Web Services REST API.
- * Soporta creación/actualización idempotente y suspensión de matrícula (suspend=1).
+ * =============================================================================
+ * >>> PUNTO DE INTEGRACIÓN: WEB SERVICES REST MOODLE 5.x (CAMPUS VIRTUAL) <<<
+ * =============================================================================
+ * 1. Configurar MOODLE_URL y MOODLE_WS_TOKEN en .env (con APP_ADAPTER_MODE=rest).
+ * 2. Endpoint consumido automáticamente: {MOODLE_URL}/webservice/rest/server.php
+ * 3. Funciones Web Services que debe tener habilitadas el servicio externo en Moodle 5.x:
+ *    - core_webservice_get_site_info
+ *    - core_course_get_categories / core_course_create_categories
+ *    - core_course_get_courses / core_course_get_courses_by_field / core_course_create_courses
+ *    - core_user_get_users / core_user_create_users / core_user_update_users
+ *    - core_enrol_get_enrolled_users / enrol_manual_enrol_users (soporta suspend=1)
+ *    - core_group_get_course_groups / core_group_create_groups / core_group_add_group_members
+ * =============================================================================
  */
 final class MoodleRestAdapter implements MoodleAdapterInterface
 {
+    private ?string $detectedVersionCache = null;
+
     public function __construct(private readonly Config $config)
     {
     }
@@ -21,6 +34,53 @@ final class MoodleRestAdapter implements MoodleAdapterInterface
     public function getName(): string
     {
         return 'Moodle 5.x Web Services REST (' . ($this->config->moodleUrl ?: 'sin URL') . ')';
+    }
+
+    public function getDetectedVersion(): string
+    {
+        if ($this->detectedVersionCache !== null) {
+            return $this->detectedVersionCache;
+        }
+        try {
+            $info = $this->call('core_webservice_get_site_info', []);
+            $release = trim((string) ($info['release'] ?? ''));
+            $this->detectedVersionCache = $release !== '' ? ('Moodle ' . $release) : 'Moodle 5.x (REST)';
+        } catch (\Throwable) {
+            $this->detectedVersionCache = 'Moodle 5.x (REST)';
+        }
+        return $this->detectedVersionCache;
+    }
+
+    public function getCategories(): array
+    {
+        $rows = $this->call('core_course_get_categories', []);
+        $byId = [];
+        foreach ($rows as $row) {
+            $byId[(int) $row['id']] = $row;
+        }
+
+        $result = [];
+        foreach ($rows as $row) {
+            $parts = [];
+            $curr = $row;
+            $guard = 0;
+            while ($curr !== null && $guard < 12) {
+                array_unshift($parts, (string) ($curr['name'] ?? ''));
+                $parentId = (int) ($curr['parent'] ?? 0);
+                $curr = $parentId > 0 ? ($byId[$parentId] ?? null) : null;
+                $guard++;
+            }
+            $result[] = [
+                'id' => (int) $row['id'],
+                'name' => (string) ($row['name'] ?? ''),
+                'idnumber' => (string) ($row['idnumber'] ?? ''),
+                'parent' => (int) ($row['parent'] ?? 0),
+                'path' => implode(' / ', $parts),
+            ];
+        }
+
+        usort($result, static fn (array $a, array $b): int => strcmp($a['path'], $b['path']));
+        return $result;
     }
 
     public function findCategoryByIdnumber(string $idnumber): ?array
@@ -58,8 +118,60 @@ final class MoodleRestAdapter implements MoodleAdapterInterface
         ];
     }
 
+    public function getCourses(?int $categoryId = null): array
+    {
+        if ($categoryId !== null) {
+            $res = $this->call('core_course_get_courses_by_field', [
+                'field' => 'category',
+                'value' => (string) $categoryId,
+            ]);
+            $rows = $res['courses'] ?? [];
+        } else {
+            $rows = $this->call('core_course_get_courses', []);
+        }
+
+        $result = [];
+        foreach ($rows as $c) {
+            $id = (int) ($c['id'] ?? 0);
+            if ($id <= 1) {
+                continue; // Excluir portada del sitio Moodle (id=1)
+            }
+            $result[] = [
+                'id' => $id,
+                'fullname' => (string) ($c['fullname'] ?? ''),
+                'shortname' => (string) ($c['shortname'] ?? ''),
+                'idnumber' => (string) ($c['idnumber'] ?? ''),
+                'categoryid' => (int) ($c['categoryid'] ?? 0),
+            ];
+        }
+        return $result;
+    }
+
+    public function findCourseById(int $courseId): ?array
+    {
+        $res = $this->call('core_course_get_courses_by_field', [
+            'field' => 'id',
+            'value' => (string) $courseId,
+        ]);
+        $courses = $res['courses'] ?? [];
+        if (!isset($courses[0])) {
+            return null;
+        }
+        $c = $courses[0];
+        return [
+            'id' => (int) $c['id'],
+            'fullname' => (string) $c['fullname'],
+            'shortname' => (string) $c['shortname'],
+            'idnumber' => (string) ($c['idnumber'] ?? ''),
+            'categoryid' => (int) $c['categoryid'],
+        ];
+    }
+
     public function findCourseByIdnumber(string $idnumber): ?array
     {
+        if ($idnumber === '') {
+            return null;
+        }
         $res = $this->call('core_course_get_courses_by_field', [
             'field' => 'idnumber',
             'value' => $idnumber,
@@ -76,6 +188,20 @@ final class MoodleRestAdapter implements MoodleAdapterInterface
             'idnumber' => (string) ($c['idnumber'] ?? $idnumber),
             'categoryid' => (int) $c['categoryid'],
         ];
+    }
+
+    public function findCourseByName(string $name, ?int $categoryId = null): ?array
+    {
+        $needle = mb_strtolower(trim($name));
+        if ($needle === '') {
+            return null;
+        }
+        foreach ($this->getCourses($categoryId) as $c) {
+            if (mb_strtolower(trim($c['fullname'])) === $needle || mb_strtolower(trim($c['shortname'])) === $needle) {
+                return $c;
+            }
+        }
+        return null;
     }
 
     public function createCourse(string $fullname, string $shortname, string $idnumber, int $categoryId): array
@@ -124,18 +250,24 @@ final class MoodleRestAdapter implements MoodleAdapterInterface
 
     public function createUser(Usuario $usuario): array
     {
+        $payload = [
+            'username' => $usuario->username(),
+            'auth' => $this->config->moodleDefaultAuth,
+            'firstname' => $usuario->nombre,
+            'lastname' => $usuario->apellido,
+            'email' => $usuario->email,
+            'idnumber' => $usuario->idnumber(),
+        ];
+
+        // Inserta password proveniente de negocio.mdp_personas.clave_moodle si está disponible
+        if ($usuario->hasClaveMoodle()) {
+            $payload['password'] = (string) $usuario->claveMoodle;
+        } else {
+            $payload['createpassword'] = 1;
+        }
+
         $rows = $this->call('core_user_create_users', [
-            'users' => [
-                [
-                    'username' => $usuario->username(),
-                    'auth' => $this->config->moodleDefaultAuth,
-                    'createpassword' => 1,
-                    'firstname' => $usuario->nombre,
-                    'lastname' => $usuario->apellido,
-                    'email' => $usuario->email,
-                    'idnumber' => $usuario->idnumber(),
-                ],
-            ],
+            'users' => [$payload],
         ]);
         return [
             'id' => (int) $rows[0]['id'],
@@ -149,16 +281,21 @@ final class MoodleRestAdapter implements MoodleAdapterInterface
 
     public function updateUser(int $moodleUserId, Usuario $usuario): void
     {
+        $payload = [
+            'id' => $moodleUserId,
+            'firstname' => $usuario->nombre,
+            'lastname' => $usuario->apellido,
+            'email' => $usuario->email,
+            'idnumber' => $usuario->idnumber(),
+        ];
+
+        // Sincroniza password desde negocio.mdp_personas.clave_moodle al actualizar el usuario
+        if ($usuario->hasClaveMoodle()) {
+            $payload['password'] = (string) $usuario->claveMoodle;
+        }
+
         $this->call('core_user_update_users', [
-            'users' => [
-                [
-                    'id' => $moodleUserId,
-                    'firstname' => $usuario->nombre,
-                    'lastname' => $usuario->apellido,
-                    'email' => $usuario->email,
-                    'idnumber' => $usuario->idnumber(),
-                ],
-            ],
+            'users' => [$payload],
         ]);
     }
 
@@ -182,6 +319,9 @@ final class MoodleRestAdapter implements MoodleAdapterInterface
             $indexed[$username] = [
                 'id' => (int) $row['id'],
                 'username' => $username,
+                'firstname' => (string) ($row['firstname'] ?? ''),
+                'lastname' => (string) ($row['lastname'] ?? ''),
+                'email' => (string) ($row['email'] ?? ''),
                 'suspended' => (bool) ($row['suspended'] ?? false),
                 'roleids' => $roleIds,
             ];

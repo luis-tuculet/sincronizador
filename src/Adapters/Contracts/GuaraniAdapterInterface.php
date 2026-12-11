@@ -13,6 +13,8 @@ interface GuaraniAdapterInterface
 {
     public function getName(): string;
 
+    public function getDetectedVersion(): string;
+
     /** @return CicloLectivo[] */
     public function getCiclosLectivos(): array;
 
@@ -29,4 +31,39 @@ interface GuaraniAdapterInterface
     public function getUsuariosPorComision(string $comisionId): array;
 
     public function getUsuarioPorDni(string $dni): ?Usuario;
+
+    /**
+     * Devuelve las vinculaciones Comisión -> Curso/Grupo de Campus Virtual ya registradas en SIU-Guaraní.
+     *
+     * @return array<string, array{
+     *   comision_id:string,
+     *   moodle_course_id:int,
+     *   moodle_course_shortname:string,
+     *   moodle_group_id:?int,
+     *   moodle_group_name:?string,
+     *   synced_at:string
+     * }> Indexado por comision_id
+     */
+    public function getVinculacionesMoodle(?string $cicloId = null): array;
+
+    /**
+     * Persiste en SIU-Guaraní (Plataforma Virtual / int_pv_cursos) la relación entre una comisión
+     * y el curso (y grupo opcional) de Moodle/Campus Virtual para mantener coherencia bidireccional.
+     *
+     * @return array{
+     *   comision_id:string,
+     *   moodle_course_id:int,
+     *   moodle_course_shortname:string,
+     *   moodle_group_id:?int,
+     *   moodle_group_name:?string,
+     *   synced_at:string
+     * }
+     */
+    public function vincularComisionConCursoMoodle(
+        string $comisionId,
+        int $moodleCourseId,
+        string $moodleCourseShortname,
+        ?int $moodleGroupId = null,
+        ?string $moodleGroupName = null
+    ): array;
 }

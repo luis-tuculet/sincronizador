@@ -6,6 +6,7 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/src/bootstrap.php';
 
 use App\Adapters\AdapterFactory;
+use App\Adapters\Guarani\GuaraniMockAdapter;
 use App\Adapters\Moodle\MoodleMockAdapter;
 use App\Config\Config;
 use App\Domain\Mapping\AgrupacionRepository;
@@ -26,6 +27,7 @@ $opts = getopt('', [
     'comision:',
     'dni:',
     'dry-run',
+    'simulacion',
     'apply',
     'json',
     'reset-mock',
@@ -57,7 +59,10 @@ try {
     if (isset($opts['reset-mock'])) {
         if ($moodle instanceof MoodleMockAdapter) {
             $moodle->reset();
-            echo "Estado mock de Moodle reiniciado correctamente.\n";
+            if ($guarani instanceof GuaraniMockAdapter) {
+                $guarani->resetLinks();
+            }
+            echo "Estado mock de Moodle y vinculaciones de SIU-Guaraní reiniciados correctamente.\n";
             exit(0);
         }
         fwrite(STDERR, "El adaptador activo no es Mock.\n");
@@ -108,7 +113,7 @@ try {
         exit(0);
     }
 
-    $modo = $report->dryRun ? 'DRY-RUN (vista previa, sin cambios)' : 'APPLY (cambios aplicados)';
+    $modo = $report->dryRun ? 'SIMULACIÓN (vista previa, sin cambios)' : 'APPLY (cambios aplicados)';
     echo "Alcance: {$report->alcance}\n";
     echo "Modo:    {$modo}\n";
     echo "Guaraní: {$report->guaraniAdapter}\n";

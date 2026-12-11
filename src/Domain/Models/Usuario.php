@@ -13,6 +13,7 @@ final class Usuario
         public readonly string $email,
         public readonly string $rol = 'student', // student | teacher | nonediting_teacher
         public readonly bool $activo = true,
+        public readonly ?string $claveMoodle = null, // Proviene de negocio.mdp_personas.clave_moodle
     ) {
     }
 
@@ -27,5 +28,21 @@ final class Usuario
     public function idnumber(): string
     {
         return 'dni:' . $this->username();
+    }
+
+    public function hasClaveMoodle(): bool
+    {
+        return $this->claveMoodle !== null && trim($this->claveMoodle) !== '';
+    }
+
+    /**
+     * Huella no reversible (SHA-256) para detectar cambios de clave_moodle sin exponer ni loguear la contraseña.
+     */
+    public function claveMoodleFingerprint(): ?string
+    {
+        if (!$this->hasClaveMoodle()) {
+            return null;
+        }
+        return hash('sha256', (string) $this->claveMoodle);
     }
 }
