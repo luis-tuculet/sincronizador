@@ -47,6 +47,11 @@ $guarani = static function (string $path, array $query = []) use ($config): arra
     return [$status, json_decode((string) $body, true)];
 };
 
+/** Texto del error que devuelve Guaraní (campo "descripcion"), para entender un 400 */
+$detalle = static fn (mixed $body): string => is_array($body) && isset($body['descripcion'])
+    ? ' (' . mb_substr((string) $body['descripcion'], 0, 200) . ')'
+    : '';
+
 $moodle = static function (string $function, array $params = []) use ($config): array {
     $ch = curl_init($config->moodleUrl . '/webservice/rest/server.php');
     curl_setopt_array($ch, [
@@ -110,12 +115,32 @@ if ($config->guaraniApiUrl === '' || $config->guaraniApiUser === '') {
         if ($st === 200 && is_array($comisiones)) {
             $ok('GET /comisiones: ' . count($comisiones) . ' comisiones en la primera página');
             $comisionId = isset($comisiones[0]['comision']) ? (string) $comisiones[0]['comision'] : null;
-            $periodo = $comisiones[0]['periodo_lectivo']['nombre'] ?? null;
-            if ($periodo !== null) {
-                echo "          ejemplo de nombre de período lectivo: \"{$periodo}\"\n";
+        } else {
+            $fail("GET /comisiones: HTTP {$st}" . $detalle($comisiones));
+        }
+
+        // Períodos lectivos que aparecen en las comisiones activas (de ahí salen los ciclos del sincronizador)
+        [$st, $muestra] = $guarani('/comisiones', ['limit' => $config->guaraniPageSize, 'page' => 1]);
+        if ($st === 200 && is_array($muestra)) {
+            $periodos = [];
+            foreach ($muestra as $c) {
+                $pl = is_array($c['periodo_lectivo'] ?? null) ? $c['periodo_lectivo'] : [];
+                $key = (string) ($pl['periodo_lectivo'] ?? '?');
+                $periodos[$key] ??= ['nombre' => (string) ($pl['nombre'] ?? ''), 'n' => 0];
+                $periodos[$key]['n']++;
+            }
+            echo '          períodos lectivos en la página 1 (' . count($muestra) . " comisiones):\n";
+            foreach (array_slice($periodos, 0, 20, true) as $id => $p) {
+                echo "            id {$id}: \"{$p['nombre']}\" ({$p['n']} comisiones)\n";
+            }
+            if (isset($muestra[0]) && is_array($muestra[0])) {
+                echo '          campos de una comisión: ' . implode(', ', array_keys($muestra[0])) . "\n";
+                if (is_array($muestra[0]['periodo_lectivo'] ?? null)) {
+                    echo '          campos de periodo_lectivo: ' . implode(', ', array_keys($muestra[0]['periodo_lectivo'])) . "\n";
+                }
             }
         } else {
-            $fail("GET /comisiones: HTTP {$st}");
+            $fail("GET /comisiones?page=1: HTTP {$st}" . $detalle($muestra));
         }
 
         if ($comisionId !== null) {
@@ -144,13 +169,28 @@ if ($config->guaraniApiUrl === '' || $config->guaraniApiUser === '') {
         }
 
         if ($dni !== '') {
-            [$st, $personas] = $guarani('/personas', ['numero_documento' => $dni]);
-            if ($st === 200 && isset($personas[0]['persona'])) {
-                $ok('GET /personas: encontrada');
-                [$st] = $guarani('/personas/' . rawurlencode((string) $personas[0]['persona']) . '/datospersonales');
-                $st === 200 ? $ok('GET /personas/{id}/datospersonales') : $fail("GET /personas/{id}/datospersonales: HTTP {$st}");
+            // Guaraní busca por país + tipo + número de documento, o por usuario: se prueban las formas posibles
+            $formas = ['usuario' => ['usuario' => $dni]];
+            if ($config->guaraniDocPais !== '' && $config->guaraniDocTipo !== '') {
+                $formas = ['documento (GUARANI_DOC_PAIS/TIPO)' => ['pais' => $config->guaraniDocPais, 'tipo_documento' => $config->guaraniDocTipo, 'numero_documento' => $dni]] + $formas;
+            }
+            $personaId = null;
+            foreach ($formas as $nombreForma => $query) {
+                [$st, $personas] = $guarani('/personas', $query);
+                if ($st === 200 && isset($personas[0]['persona'])) {
+                    $ok("GET /personas por {$nombreForma}: encontrada");
+                    $personaId ??= (string) $personas[0]['persona'];
+                } elseif ($st === 200 || $st === 404) {
+                    $warn("GET /personas por {$nombreForma}: no la encontró");
+                } else {
+                    $warn("GET /personas por {$nombreForma}: HTTP {$st}" . $detalle($personas));
+                }
+            }
+            if ($personaId === null) {
+                $fail('GET /personas: no se encontró la persona por ninguna forma (configurar GUARANI_DOC_PAIS y GUARANI_DOC_TIPO)');
             } else {
-                $st === 404 ? $warn('GET /personas: el DNI no existe en Guaraní') : $fail("GET /personas: HTTP {$st}");
+                [$st, $dp] = $guarani('/personas/' . rawurlencode($personaId) . '/datospersonales');
+                $st === 200 ? $ok('GET /personas/{id}/datospersonales') : $fail("GET /personas/{id}/datospersonales: HTTP {$st}" . $detalle($dp));
             }
         }
 

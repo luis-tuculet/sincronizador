@@ -197,8 +197,7 @@ final class GuaraniRestAdapter implements GuaraniAdapterInterface
         if ($dniClean === '') {
             return null;
         }
-        $contactos = $this->requestOrNull('GET', '/personas', ['numero_documento' => $dniClean]);
-        $contacto = is_array($contactos[0] ?? null) ? $contactos[0] : null;
+        $contacto = $this->buscarPersona($dniClean);
         if ($contacto === null || !isset($contacto['persona'])) {
             return null;
         }
@@ -214,6 +213,41 @@ final class GuaraniRestAdapter implements GuaraniAdapterInterface
             rol: 'student',
             activo: true,
         );
+    }
+
+    /**
+     * GET /personas exige país + tipo + número de documento juntos, o el usuario de Guaraní.
+     * Se prueba por documento (si GUARANI_DOC_PAIS y GUARANI_DOC_TIPO están configurados) y después por usuario = DNI.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function buscarPersona(string $dni): ?array
+    {
+        $consultas = [];
+        if ($this->config->guaraniDocPais !== '' && $this->config->guaraniDocTipo !== '') {
+            $consultas[] = ['pais' => $this->config->guaraniDocPais, 'tipo_documento' => $this->config->guaraniDocTipo, 'numero_documento' => $dni];
+        }
+        $consultas[] = ['usuario' => $dni];
+
+        $ultimoError = null;
+        $errores = 0;
+        foreach ($consultas as $query) {
+            try {
+                $filas = $this->requestOrNull('GET', '/personas', $query);
+            } catch (\RuntimeException $e) {
+                $ultimoError = $e;
+                $errores++;
+                continue;
+            }
+            if (is_array($filas[0] ?? null) && isset($filas[0]['persona'])) {
+                return $filas[0];
+            }
+        }
+        // Si todas las formas de búsqueda dieron error (no "no encontrada"), se informa el error.
+        if ($ultimoError !== null && $errores === count($consultas)) {
+            throw $ultimoError;
+        }
+        return null;
     }
 
     /**

@@ -49,6 +49,9 @@ final class Config
         public readonly int $guaraniPageSize = 200,
         /** Resolver la carrera de cada materia con /planes-versiones (una llamada por versión de plan: lento) */
         public readonly bool $guaraniResolverCarreras = false,
+        /** Búsqueda de personas por documento: Guaraní pide país y tipo junto al número (vacío = buscar por usuario) */
+        public readonly string $guaraniDocPais = '',
+        public readonly string $guaraniDocTipo = '',
         /** Conexión PDO de SOLO LECTURA a la base de Guaraní: la API REST no expone mdp_personas.clave_moodle */
         public readonly string $guaraniDbDsn = '',
         public readonly string $guaraniDbUser = '',
@@ -122,6 +125,8 @@ final class Config
             guaraniResponsabilidadesNoEditor: array_map('mb_strtolower', self::csv($env('GUARANI_RESPONSABILIDADES_NO_EDITOR', ''))),
             guaraniPageSize: max(20, min(1000, (int) $env('GUARANI_API_PAGE_SIZE', '200'))),
             guaraniResolverCarreras: strtolower($env('GUARANI_RESOLVER_CARRERAS', 'false')) === 'true',
+            guaraniDocPais: trim($env('GUARANI_DOC_PAIS', '')),
+            guaraniDocTipo: trim($env('GUARANI_DOC_TIPO', '')),
             guaraniDbDsn: $env('GUARANI_DB_DSN', ''),
             guaraniDbUser: $env('GUARANI_DB_USER', ''),
             guaraniDbPassword: $env('GUARANI_DB_PASSWORD', ''),
