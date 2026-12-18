@@ -40,10 +40,15 @@ final class SyncReport
             'create_group' => 0,
             'create_user' => 0,
             'update_user' => 0,
+            'update_password' => 0,
             'enrol_user' => 0,
+            'unassign_role' => 0,
+            'unenrol_user' => 0,
             'suspend_enrolment' => 0,
             'add_group_member' => 0,
+            'remove_group_member' => 0,
             'noop' => 0,
+            'error' => 0,
         ];
 
         foreach ($this->actions as $a) {
@@ -67,7 +72,22 @@ final class SyncReport
         ];
     }
 
-    public function appendToAuditLog(string $auditLogFile): void
+    /** @return SyncAction[] */
+    public function errors(): array
+    {
+        return array_values(array_filter($this->actions, static fn (SyncAction $a): bool => $a->tipo === 'error'));
+    }
+
+    public function hasErrors(): bool
+    {
+        return $this->errors() !== [];
+    }
+
+    /**
+     * Agrega una línea JSON al log de auditoría con el resumen Y el detalle de cada acción.
+     * Contiene DNI y nombres: el archivo vive en storage/ (excluido de git) y no debe compartirse.
+     */
+    public function appendToAuditLog(string $auditLogFile, ?string $finalizadoCon = null): void
     {
         $dir = dirname($auditLogFile);
         if (!is_dir($dir)) {
@@ -75,12 +95,17 @@ final class SyncReport
         }
         $entry = json_encode([
             'timestamp' => $this->timestamp,
+            'finalizado' => date('c'),
             'alcance' => $this->alcance,
             'modo' => $this->dryRun ? 'dry-run' : 'apply',
+            'guarani_adapter' => $this->guaraniAdapter,
+            'moodle_adapter' => $this->moodleAdapter,
+            'resultado' => $finalizadoCon ?? ($this->hasErrors() ? 'con_errores' : 'ok'),
             'resumen' => $this->summary(),
-        ], JSON_UNESCAPED_UNICODE);
+            'acciones' => array_map(static fn (SyncAction $a): array => $a->toArray(), $this->actions),
+        ], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
         if ($entry !== false) {
-            file_put_contents($auditLogFile, $entry . PHP_EOL, FILE_APPEND);
+            file_put_contents($auditLogFile, $entry . PHP_EOL, FILE_APPEND | LOCK_EX);
         }
     }
 }

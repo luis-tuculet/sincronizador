@@ -9,7 +9,8 @@ Desarrollar un sistema en **PHP 8.2+** sobre **XAMPP** en desarrollo local (sin 
 - **Materias** y **Comisiones**.
 - **Migración flexible de comisiones:** múltiples comisiones de una materia pueden mapearse como **grupos** dentro de una misma aula de Moodle.
 - **Agrupación inter-carrera:** múltiples materias pertenecientes a **diferentes carreras** pueden agruparse y migrarse a una **única aula** compartida en Moodle.
-- **Política de bajas:** las bajas en Guaraní **suspenden la matrícula** en Moodle (`suspend = 1` en `enrol_manual_enrol_users`), preservando calificaciones e historial.
+- **Política de bajas:** una baja en una comisión de Guaraní (o un cambio de comisión) **desmatricula** al usuario de esa aula y lo saca de su grupo (`enrol_manual_unenrol_users`). **Nunca se suspende** ni se borra el usuario de Moodle. Se toma de los inscriptos actuales de cada comisión (`sga_insc_cursada`).
+- **Clave unificada:** la clave de Moodle es siempre la de Guaraní (`mdp_personas.clave_moodle`, ya encriptada). Se escribe directo en `mdl_user.password` (como la página de cambio unificado) y **se migra siempre al crear el usuario**. El estudiante no cambia su clave en Moodle.
 - **Modos de ejecución:** soporte tanto para **acciones masivas** (por ciclo lectivo, carrera o lote) como para **acciones individuales** (una materia, comisión o usuario puntual), siempre con **vista previa / dry-run** previa a aplicar cambios.
 
 ## 2. Reglas de Seguridad y Datos Sensibles

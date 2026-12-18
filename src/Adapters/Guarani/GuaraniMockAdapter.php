@@ -176,7 +176,7 @@ final class GuaraniMockAdapter implements GuaraniAdapterInterface
             email: $u->email,
             rol: $u->rol,
             activo: $u->activo,
-            claveMoodle: 'mdp_clave_moodle_' . $u->username(),
+            claveMoodle: self::fakeHash($u->username()),
         ), $rows);
     }
 
@@ -191,6 +191,23 @@ final class GuaraniMockAdapter implements GuaraniAdapterInterface
             }
         }
         return null;
+    }
+
+    public function getClaveMoodle(string $dni): ?string
+    {
+        $username = strtolower((string) preg_replace('/[^a-zA-Z0-9]/', '', $dni));
+        return $username !== '' ? self::fakeHash($username) : null;
+    }
+
+    /** Simula negocio.mdp_personas.clave_moodle: viene encriptada (formato bcrypt), no es una clave real. */
+    private static function fakeHash(string $username): string
+    {
+        return '$2y$10$' . substr(str_repeat(hash('sha256', 'demo-' . $username), 2), 0, 53);
+    }
+
+    public function registraVinculos(): bool
+    {
+        return true;
     }
 
     public function getVinculacionesMoodle(?string $cicloId = null): array

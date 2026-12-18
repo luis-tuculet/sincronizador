@@ -30,19 +30,42 @@ final class Usuario
         return 'dni:' . $this->username();
     }
 
+    public function withClaveMoodle(?string $claveMoodle): self
+    {
+        return new self(
+            dni: $this->dni,
+            nombre: $this->nombre,
+            apellido: $this->apellido,
+            email: $this->email,
+            rol: $this->rol,
+            activo: $this->activo,
+            claveMoodle: $claveMoodle,
+        );
+    }
+
+    public function hasValidEmail(): bool
+    {
+        return filter_var(trim($this->email), FILTER_VALIDATE_EMAIL) !== false;
+    }
+
     public function hasClaveMoodle(): bool
     {
         return $this->claveMoodle !== null && trim($this->claveMoodle) !== '';
     }
 
     /**
-     * Huella no reversible (SHA-256) para detectar cambios de clave_moodle sin exponer ni loguear la contraseña.
+     * clave_moodle viene YA ENCRIPTADA desde Guaraní (la misma que escribe la página de cambio unificado
+     * en mdl_user.password). Se acepta solo si tiene formato de hash que Moodle sabe verificar:
+     * crypt moderno ($2y$..., $6$..., etc.) o md5 heredado (32 hex). Así nunca se escribe una clave
+     * en texto plano en la base de Moodle.
      */
-    public function claveMoodleFingerprint(): ?string
+    public function claveMoodleEsHash(): bool
     {
         if (!$this->hasClaveMoodle()) {
-            return null;
+            return false;
         }
-        return hash('sha256', (string) $this->claveMoodle);
+        $clave = trim((string) $this->claveMoodle);
+        return preg_match('/^\$[0-9a-z]{1,2}\$[^\s]{20,}$/i', $clave) === 1
+            || preg_match('/^[a-f0-9]{32}$/i', $clave) === 1;
     }
 }

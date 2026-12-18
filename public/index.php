@@ -696,7 +696,7 @@ $defaultCatPath = $categoriesById[$defaultCatId]['path'] ?? 'Automática por Cic
         <?php foreach ($report->summary() as $tipo => $cantidad): ?>
           <?php
             $cls = match ($tipo) {
-                'suspend_enrolment' => 'b-suspend',
+                'suspend_enrolment', 'error', 'unassign_role', 'remove_group_member', 'unenrol_user' => 'b-suspend',
                 'create_course', 'create_group', 'create_user', 'create_category' => 'b-create',
                 'enrol_user', 'add_group_member' => 'b-enrol',
                 'match_course' => 'b-match',

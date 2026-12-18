@@ -179,6 +179,22 @@ final class MoodleMockAdapter implements MoodleAdapterInterface
         return null;
     }
 
+    public function findUsersByUsernames(array $usernames): array
+    {
+        $wanted = [];
+        foreach ($usernames as $u) {
+            $wanted[strtolower(trim((string) $u))] = true;
+        }
+        $indexed = [];
+        foreach ($this->state['users'] as $user) {
+            $uname = strtolower((string) ($user['username'] ?? ''));
+            if (isset($wanted[$uname])) {
+                $indexed[$uname] = $user;
+            }
+        }
+        return $indexed;
+    }
+
     public function createUser(Usuario $usuario): array
     {
         $id = $this->nextId('user');
@@ -189,7 +205,8 @@ final class MoodleMockAdapter implements MoodleAdapterInterface
             'lastname' => $usuario->apellido,
             'email' => $usuario->email,
             'idnumber' => $usuario->idnumber(),
-            'password_fp' => $usuario->claveMoodleFingerprint(),
+            // Como en REST: se crea con una clave aleatoria; la real se escribe con setPasswordHash()
+            'password_hash' => null,
         ];
         $this->state['users'][] = $user;
         $this->saveState();
@@ -202,15 +219,49 @@ final class MoodleMockAdapter implements MoodleAdapterInterface
             if ((int) $user['id'] === $moodleUserId) {
                 $user['firstname'] = $usuario->nombre;
                 $user['lastname'] = $usuario->apellido;
-                $user['email'] = $usuario->email;
-                $user['idnumber'] = $usuario->idnumber();
-                if ($usuario->hasClaveMoodle()) {
-                    $user['password_fp'] = $usuario->claveMoodleFingerprint();
+                if ($usuario->hasValidEmail()) {
+                    $user['email'] = trim($usuario->email);
                 }
+                $user['idnumber'] = $usuario->idnumber();
                 break;
             }
         }
         unset($user);
+        $this->saveState();
+    }
+
+    public function setPasswordHash(int $moodleUserId, string $passwordHash): bool
+    {
+        $changed = false;
+        foreach ($this->state['users'] as &$user) {
+            if ((int) $user['id'] === $moodleUserId) {
+                $changed = ($user['password_hash'] ?? null) !== $passwordHash;
+                $user['password_hash'] = $passwordHash;
+                break;
+            }
+        }
+        unset($user);
+        $this->saveState();
+        return $changed;
+    }
+
+    /** Como Moodle: desmatricula y lo saca de los grupos del curso. */
+    public function unenrolUser(int $courseId, int $userId): void
+    {
+        $key = (string) $courseId;
+        $this->state['enrolments'][$key] = array_values(array_filter(
+            $this->state['enrolments'][$key] ?? [],
+            static fn (array $e): bool => (int) $e['userid'] !== $userId
+        ));
+        foreach ($this->state['groups'] as &$g) {
+            if ((int) $g['courseid'] === $courseId) {
+                $g['members'] = array_values(array_filter(
+                    array_map('intval', $g['members'] ?? []),
+                    static fn (int $m): bool => $m !== $userId
+                ));
+            }
+        }
+        unset($g);
         $this->saveState();
     }
 
@@ -238,12 +289,16 @@ final class MoodleMockAdapter implements MoodleAdapterInterface
                 'lastname' => (string) ($u['lastname'] ?? ''),
                 'email' => (string) ($u['email'] ?? ''),
                 'suspended' => (bool) ($enrol['suspended'] ?? false),
-                'roleids' => [(int) $enrol['roleid']],
+                'roleids' => self::enrolRoleIds($enrol),
             ];
         }
         return $indexed;
     }
 
+    /**
+     * Igual que enrol_manual_enrol_users en Moodle: si ya está matriculado, AGREGA el rol
+     * (no reemplaza los anteriores) y actualiza el estado de suspensión.
+     */
     public function enrolUser(int $courseId, int $userId, int $roleId, bool $suspend = false): void
     {
         $key = (string) $courseId;
@@ -251,7 +306,12 @@ final class MoodleMockAdapter implements MoodleAdapterInterface
         $found = false;
         foreach ($this->state['enrolments'][$key] as &$enrol) {
             if ((int) $enrol['userid'] === $userId) {
-                $enrol['roleid'] = $roleId;
+                $roleIds = self::enrolRoleIds($enrol);
+                if (!in_array($roleId, $roleIds, true)) {
+                    $roleIds[] = $roleId;
+                }
+                $enrol['roleids'] = $roleIds;
+                unset($enrol['roleid']);
                 $enrol['suspended'] = $suspend;
                 $found = true;
                 break;
@@ -262,11 +322,42 @@ final class MoodleMockAdapter implements MoodleAdapterInterface
         if (!$found) {
             $this->state['enrolments'][$key][] = [
                 'userid' => $userId,
-                'roleid' => $roleId,
+                'roleids' => [$roleId],
                 'suspended' => $suspend,
             ];
         }
         $this->saveState();
+    }
+
+    public function unassignRole(int $courseId, int $userId, int $roleId): void
+    {
+        $key = (string) $courseId;
+        foreach ($this->state['enrolments'][$key] ?? [] as $i => $enrol) {
+            if ((int) $enrol['userid'] === $userId) {
+                $roleIds = array_values(array_filter(
+                    self::enrolRoleIds($enrol),
+                    static fn (int $r): bool => $r !== $roleId
+                ));
+                $this->state['enrolments'][$key][$i]['roleids'] = $roleIds;
+                unset($this->state['enrolments'][$key][$i]['roleid']);
+                break;
+            }
+        }
+        $this->saveState();
+    }
+
+    /**
+     * Compatibilidad con estados mock guardados antes de soportar varios roles por matrícula ("roleid").
+     *
+     * @param array<string, mixed> $enrol
+     * @return int[]
+     */
+    private static function enrolRoleIds(array $enrol): array
+    {
+        if (isset($enrol['roleids']) && is_array($enrol['roleids'])) {
+            return array_values(array_map('intval', $enrol['roleids']));
+        }
+        return isset($enrol['roleid']) ? [(int) $enrol['roleid']] : [];
     }
 
     public function getCourseGroups(int $courseId): array
@@ -309,6 +400,21 @@ final class MoodleMockAdapter implements MoodleAdapterInterface
                     $members[] = $userId;
                     $g['members'] = $members;
                 }
+                break;
+            }
+        }
+        unset($g);
+        $this->saveState();
+    }
+
+    public function removeGroupMember(int $groupId, int $userId): void
+    {
+        foreach ($this->state['groups'] as &$g) {
+            if ((int) $g['id'] === $groupId) {
+                $g['members'] = array_values(array_filter(
+                    array_map('intval', $g['members'] ?? []),
+                    static fn (int $m): bool => $m !== $userId
+                ));
                 break;
             }
         }
@@ -404,7 +510,7 @@ final class MoodleMockAdapter implements MoodleAdapterInterface
             ],
             'enrolments' => [
                 '1' => [
-                    ['userid' => 1, 'roleid' => 5, 'suspended' => false],
+                    ['userid' => 1, 'roleids' => [5], 'suspended' => false],
                 ],
             ],
             'groups' => [],

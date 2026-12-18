@@ -108,9 +108,12 @@ try {
         throw new RuntimeException('Debe indicar una acción (--list, --ciclo, --aula, --comision o --dni).');
     }
 
+    // Código de salida: 0 = ok, 2 = terminó pero con errores en algunas aulas/usuarios (ver reporte), 1 = falla general
+    $exitCode = $report->hasErrors() ? 2 : 0;
+
     if (isset($opts['json'])) {
         echo json_encode($report->toArray(), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) . "\n";
-        exit(0);
+        exit($exitCode);
     }
 
     $modo = $report->dryRun ? 'SIMULACIÓN (vista previa, sin cambios)' : 'APPLY (cambios aplicados)';
@@ -122,7 +125,7 @@ try {
 
     foreach ($report->actions() as $action) {
         $tag = strtoupper($action->tipo);
-        $estado = $action->aplicado ? 'OK' : 'PLAN';
+        $estado = $action->tipo === 'error' ? 'ERROR' : ($action->aplicado ? 'OK' : 'PLAN');
         echo sprintf("[%s] %-18s | %s\n", $estado, $tag, $action->detalle);
     }
 
@@ -133,7 +136,10 @@ try {
             echo sprintf("  %-20s: %d\n", $k, $v);
         }
     }
-    exit(0);
+    if ($report->hasErrors()) {
+        fwrite(STDERR, "\nATENCIÓN: hubo " . count($report->errors()) . " error(es). El resto se procesó; ver acciones [ERROR] arriba y el log de auditoría.\n");
+    }
+    exit($exitCode);
 } catch (Throwable $e) {
     fwrite(STDERR, "ERROR: {$e->getMessage()}\n");
     exit(1);

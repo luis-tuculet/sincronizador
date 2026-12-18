@@ -33,6 +33,19 @@ interface GuaraniAdapterInterface
     public function getUsuarioPorDni(string $dni): ?Usuario;
 
     /**
+     * Devuelve negocio.mdp_personas.clave_moodle de una persona.
+     * El motor la pide solo cuando la necesita (alta de usuario o sincronización de clave),
+     * para no hacer una consulta por persona en cada listado de comisión.
+     */
+    public function getClaveMoodle(string $dni): ?string;
+
+    /**
+     * Indica si se pueden registrar vínculos comisión ↔ aula en Guaraní (en REST: si hay GUARANI_PLATAFORMA_ID).
+     * Si es false, el motor no intenta registrarlos.
+     */
+    public function registraVinculos(): bool;
+
+    /**
      * Devuelve las vinculaciones Comisión -> Curso/Grupo de Campus Virtual ya registradas en SIU-Guaraní.
      *
      * @return array<string, array{

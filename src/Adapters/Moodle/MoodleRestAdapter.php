@@ -18,14 +18,22 @@ use App\Domain\Models\Usuario;
  *    - core_webservice_get_site_info
  *    - core_course_get_categories / core_course_create_categories
  *    - core_course_get_courses / core_course_get_courses_by_field / core_course_create_courses
- *    - core_user_get_users / core_user_create_users / core_user_update_users
+ *    - core_user_get_users / core_user_get_users_by_field / core_user_create_users / core_user_update_users
  *    - core_enrol_get_enrolled_users / enrol_manual_enrol_users (soporta suspend=1)
- *    - core_group_get_course_groups / core_group_create_groups / core_group_add_group_members
+ *    - core_role_unassign_roles (cambio de rol: quita el rol anterior)
+ *    - enrol_manual_unenrol_users (bajas y cambios de comisión entre aulas)
+ *    - core_group_get_course_groups / core_group_get_group_members / core_group_create_groups
+ *    - core_group_add_group_members / core_group_delete_group_members
+ *    Paso a paso del servicio, rol, token y usuario de base: docs/moodle-ws.md
+ * 4. La CLAVE no pasa por el Web Service (solo acepta texto plano): se escribe ya encriptada en
+ *    mdl_user.password con MOODLE_DB_DSN / MOODLE_DB_USER / MOODLE_DB_PASSWORD, como la página de cambio unificado.
  * =============================================================================
  */
 final class MoodleRestAdapter implements MoodleAdapterInterface
 {
     private ?string $detectedVersionCache = null;
+
+    private ?\PDO $pdo = null;
 
     public function __construct(private readonly Config $config)
     {
@@ -248,6 +256,37 @@ final class MoodleRestAdapter implements MoodleAdapterInterface
         ];
     }
 
+    public function findUsersByUsernames(array $usernames): array
+    {
+        $clean = array_values(array_unique(array_filter(array_map(
+            static fn ($u): string => strtolower(trim((string) $u)),
+            $usernames
+        ), static fn (string $u): bool => $u !== '')));
+
+        $indexed = [];
+        foreach (array_chunk($clean, 100) as $chunk) {
+            $rows = $this->call('core_user_get_users_by_field', [
+                'field' => 'username',
+                'values' => $chunk,
+            ]);
+            foreach ($rows as $u) {
+                if (!is_array($u) || !isset($u['id'])) {
+                    continue;
+                }
+                $username = strtolower((string) ($u['username'] ?? ''));
+                $indexed[$username] = [
+                    'id' => (int) $u['id'],
+                    'username' => $username,
+                    'firstname' => (string) ($u['firstname'] ?? ''),
+                    'lastname' => (string) ($u['lastname'] ?? ''),
+                    'email' => (string) ($u['email'] ?? ''),
+                    'idnumber' => (string) ($u['idnumber'] ?? ''),
+                ];
+            }
+        }
+        return $indexed;
+    }
+
     public function createUser(Usuario $usuario): array
     {
         $payload = [
@@ -259,12 +298,10 @@ final class MoodleRestAdapter implements MoodleAdapterInterface
             'idnumber' => $usuario->idnumber(),
         ];
 
-        // Inserta password proveniente de negocio.mdp_personas.clave_moodle si está disponible
-        if ($usuario->hasClaveMoodle()) {
-            $payload['password'] = (string) $usuario->claveMoodle;
-        } else {
-            $payload['createpassword'] = 1;
-        }
+        // Clave aleatoria que nadie conoce y sin mail (createpassword=1 haría que Moodle le envíe una clave propia).
+        // La clave real (clave_moodle de Guaraní, ya encriptada) se escribe después con setPasswordHash().
+        // El prefijo cumple la política de claves por defecto de Moodle (mayúscula, minúscula, número y símbolo).
+        $payload['password'] = 'Aa1!' . bin2hex(random_bytes(16));
 
         $rows = $this->call('core_user_create_users', [
             'users' => [$payload],
@@ -285,13 +322,12 @@ final class MoodleRestAdapter implements MoodleAdapterInterface
             'id' => $moodleUserId,
             'firstname' => $usuario->nombre,
             'lastname' => $usuario->apellido,
-            'email' => $usuario->email,
             'idnumber' => $usuario->idnumber(),
         ];
 
-        // Sincroniza password desde negocio.mdp_personas.clave_moodle al actualizar el usuario
-        if ($usuario->hasClaveMoodle()) {
-            $payload['password'] = (string) $usuario->claveMoodle;
+        // Nunca pisar el email de Moodle con un valor vacío o inválido venido de Guaraní
+        if ($usuario->hasValidEmail()) {
+            $payload['email'] = trim($usuario->email);
         }
 
         $this->call('core_user_update_users', [
@@ -304,6 +340,23 @@ final class MoodleRestAdapter implements MoodleAdapterInterface
         $rows = $this->call('core_enrol_get_enrolled_users', [
             'courseid' => $courseId,
         ]);
+
+        // El campo "suspended" que devuelve este WS es la suspensión de la CUENTA, no de la matrícula.
+        // Para saber qué matrículas están activas se consulta de nuevo con onlyactive=1:
+        // quien está en la lista completa pero no en la de activos tiene la matrícula suspendida.
+        $activeRows = $this->call('core_enrol_get_enrolled_users', [
+            'courseid' => $courseId,
+            'options' => [
+                ['name' => 'onlyactive', 'value' => 1],
+            ],
+        ]);
+        $activeIds = [];
+        foreach ($activeRows as $row) {
+            if (is_array($row) && isset($row['id'])) {
+                $activeIds[(int) $row['id']] = true;
+            }
+        }
+
         $indexed = [];
         foreach ($rows as $row) {
             $username = strtolower((string) ($row['username'] ?? ''));
@@ -322,7 +375,7 @@ final class MoodleRestAdapter implements MoodleAdapterInterface
                 'firstname' => (string) ($row['firstname'] ?? ''),
                 'lastname' => (string) ($row['lastname'] ?? ''),
                 'email' => (string) ($row['email'] ?? ''),
-                'suspended' => (bool) ($row['suspended'] ?? false),
+                'suspended' => !isset($activeIds[(int) $row['id']]),
                 'roleids' => $roleIds,
             ];
         }
@@ -343,12 +396,79 @@ final class MoodleRestAdapter implements MoodleAdapterInterface
         ]);
     }
 
+    public function setPasswordHash(int $moodleUserId, string $passwordHash): bool
+    {
+        $prefix = $this->config->moodleDbPrefix;
+        if (preg_match('/^[a-z0-9_]*$/i', $prefix) !== 1) {
+            throw new \RuntimeException('MOODLE_DB_PREFIX inválido.');
+        }
+        $stmt = $this->db()->prepare(
+            "UPDATE {$prefix}user SET password = :hash, timemodified = :ahora"
+            . ' WHERE id = :id AND deleted = 0 AND password <> :hash_actual'
+        );
+        $stmt->execute([
+            'hash' => $passwordHash,
+            'ahora' => time(),
+            'id' => $moodleUserId,
+            'hash_actual' => $passwordHash,
+        ]);
+        return $stmt->rowCount() > 0;
+    }
+
+    public function unenrolUser(int $courseId, int $userId): void
+    {
+        $this->call('enrol_manual_unenrol_users', [
+            'enrolments' => [
+                [
+                    'userid' => $userId,
+                    'courseid' => $courseId,
+                ],
+            ],
+        ]);
+    }
+
+    /**
+     * Conexión a la base de Moodle, solo para mdl_user.password. Se abre recién cuando hace falta.
+     * El usuario de base debería tener permiso de UPDATE únicamente sobre la tabla de usuarios.
+     */
+    private function db(): \PDO
+    {
+        if ($this->pdo !== null) {
+            return $this->pdo;
+        }
+        if ($this->config->moodleDbDsn === '') {
+            throw new \RuntimeException('MOODLE_DB_DSN no está configurado en .env: no se puede escribir la clave en Moodle.');
+        }
+        $this->pdo = new \PDO(
+            $this->config->moodleDbDsn,
+            $this->config->moodleDbUser,
+            $this->config->moodleDbPassword,
+            [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION, \PDO::ATTR_EMULATE_PREPARES => false]
+        );
+        return $this->pdo;
+    }
+
+    public function unassignRole(int $courseId, int $userId, int $roleId): void
+    {
+        $this->call('core_role_unassign_roles', [
+            'unassignments' => [
+                [
+                    'roleid' => $roleId,
+                    'userid' => $userId,
+                    'contextlevel' => 'course',
+                    'instanceid' => $courseId,
+                ],
+            ],
+        ]);
+    }
+
     public function getCourseGroups(int $courseId): array
     {
         $rows = $this->call('core_group_get_course_groups', [
             'courseid' => $courseId,
         ]);
         $indexed = [];
+        $idnumberByGroupId = [];
         foreach ($rows as $row) {
             $idnumber = (string) ($row['idnumber'] ?? '');
             if ($idnumber === '') {
@@ -360,7 +480,24 @@ final class MoodleRestAdapter implements MoodleAdapterInterface
                 'idnumber' => $idnumber,
                 'members' => [],
             ];
+            $idnumberByGroupId[(int) $row['id']] = $idnumber;
         }
+
+        // Miembros reales de cada grupo: sin esto, cada corrida volvería a "agregar" a todos
+        // y la vista previa nunca quedaría en cero.
+        if ($idnumberByGroupId !== []) {
+            $membersRows = $this->call('core_group_get_group_members', [
+                'groupids' => array_keys($idnumberByGroupId),
+            ]);
+            foreach ($membersRows as $mr) {
+                $gid = (int) ($mr['groupid'] ?? 0);
+                if (!isset($idnumberByGroupId[$gid])) {
+                    continue;
+                }
+                $indexed[$idnumberByGroupId[$gid]]['members'] = array_map('intval', $mr['userids'] ?? []);
+            }
+        }
+
         return $indexed;
     }
 
@@ -386,6 +523,18 @@ final class MoodleRestAdapter implements MoodleAdapterInterface
     public function addGroupMember(int $groupId, int $userId): void
     {
         $this->call('core_group_add_group_members', [
+            'members' => [
+                [
+                    'groupid' => $groupId,
+                    'userid' => $userId,
+                ],
+            ],
+        ]);
+    }
+
+    public function removeGroupMember(int $groupId, int $userId): void
+    {
+        $this->call('core_group_delete_group_members', [
             'members' => [
                 [
                     'groupid' => $groupId,

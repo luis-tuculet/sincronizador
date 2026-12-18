@@ -5,7 +5,8 @@
   "require": {
     "php": ">=8.2",
     "ext-curl": "*",
-    "ext-json": "*"
+    "ext-json": "*",
+    "ext-pdo": "*"
   },
   "autoload": {
     "psr-4": {
@@ -15,6 +16,7 @@
   "scripts": {
     "sync:list": "php bin/sync.php --list",
     "sync:dry-run": "php bin/sync.php --ciclo=2026-1C --dry-run",
-    "serve": "php -S 127.0.0.1:8088 -t public"
+    "serve": "php -S 127.0.0.1:8088 -t public",
+    "test": "php tests/run.php"
   }
 }
