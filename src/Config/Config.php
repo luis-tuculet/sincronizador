@@ -58,12 +58,19 @@ final class Config
         public readonly string $guaraniDbPassword = '',
         /** Consulta que devuelve la clave_moodle de un DNI (parámetro :dni) */
         public readonly string $guaraniDbClaveSql = self::DEFAULT_CLAVE_SQL,
+        /** Consulta que devuelve el año académico de un período lectivo (parámetro :periodo) */
+        public readonly string $guaraniDbAnioSql = self::DEFAULT_ANIO_SQL,
     ) {
     }
 
     public const DEFAULT_CLAVE_SQL = 'SELECT p.clave_moodle FROM negocio.mdp_personas p '
         . 'JOIN negocio.mdp_personas_documentos d ON d.documento = p.documento_principal '
         . 'WHERE d.nro_documento = :dni';
+
+    /** Guaraní 3: el período lectivo cuelga de un período (sga_periodos) que tiene el año académico */
+    public const DEFAULT_ANIO_SQL = 'SELECT p.anio_academico FROM negocio.sga_periodos_lectivos pl '
+        . 'JOIN negocio.sga_periodos p ON p.periodo = pl.periodo '
+        . 'WHERE pl.periodo_lectivo = :periodo';
 
     /** @return string[] */
     private static function csv(string $value): array
@@ -131,6 +138,7 @@ final class Config
             guaraniDbUser: $env('GUARANI_DB_USER', ''),
             guaraniDbPassword: $env('GUARANI_DB_PASSWORD', ''),
             guaraniDbClaveSql: trim($env('GUARANI_DB_CLAVE_SQL', '')) !== '' ? $env('GUARANI_DB_CLAVE_SQL') : self::DEFAULT_CLAVE_SQL,
+            guaraniDbAnioSql: trim($env('GUARANI_DB_ANIO_SQL', '')) !== '' ? $env('GUARANI_DB_ANIO_SQL') : self::DEFAULT_ANIO_SQL,
         );
     }
 

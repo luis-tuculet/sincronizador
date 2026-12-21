@@ -233,6 +233,21 @@ if ($config->guaraniDbDsn === '') {
                 $esHash ? $ok('tiene clave_moodle con formato de clave encriptada') : $fail('tiene clave_moodle pero NO parece encriptada: no se escribiría');
             }
         }
+        // Año académico de cada período lectivo (la API no lo trae)
+        if (!empty($periodos)) {
+            try {
+                $stmt = $pdo->prepare($config->guaraniDbAnioSql);
+                foreach (array_keys($periodos) as $plId) {
+                    $stmt->execute(['periodo' => (string) $plId]);
+                    $anio = $stmt->fetchColumn();
+                    echo "          período {$plId} \"{$periodos[$plId]['nombre']}\": año " . ($anio === false ? '(sin dato)' : $anio) . "\n";
+                }
+                $ok('consulta del año académico de los períodos');
+            } catch (Throwable $e) {
+                $fail('consulta del año académico (GUARANI_DB_ANIO_SQL): ' . $e->getMessage()
+                    . ' -> sin esto el año se toma del nombre del período o el año actual');
+            }
+        }
         try {
             $pdo->query('SELECT * FROM negocio.mdp_personas LIMIT 1');
             $warn('el usuario puede leer TODA la tabla mdp_personas: conviene limitarlo a las columnas necesarias');

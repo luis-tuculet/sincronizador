@@ -39,6 +39,8 @@ final class GuaraniRestAdapter implements GuaraniAdapterInterface
     /** @var array<string, string> Email por id de docente */
     private array $emailDocenteCache = [];
 
+    /** @var array<string, ?int> Cache en memoria del año académico por período lectivo */
+    private array $anioCache = [];
     /** @var array<string, ?string> Cache en memoria de mdp_personas.clave_moodle por DNI */
     private array $claveMoodleCache = [];
 
@@ -69,12 +71,14 @@ final class GuaraniRestAdapter implements GuaraniAdapterInterface
             }
         }
 
-        // anio y periodo forman el sufijo de los shortname (ej. 2026-1ER-CUATRIMESTRE): se deducen del nombre.
+        // anio y periodo forman el sufijo de los shortname (ej. 2026-2-CUATRIMESTRE).
+        // Año: de la base de Guaraní (la API no lo trae); si no se puede, del nombre; si no, el año actual.
         $datos = [];
         $usos = [];
         foreach ($nombres as $id => $nombre) {
             $id = (string) $id;
-            $anio = preg_match('/\b(?:19|20)\d{2}\b/', $nombre, $m) === 1 ? (int) $m[0] : (int) date('Y');
+            $anio = $this->anioAcademico($id)
+                ?? (preg_match('/\b(?:19|20)\d{2}\b/', $nombre, $m) === 1 ? (int) $m[0] : (int) date('Y'));
             $periodo = self::slug(str_replace((string) $anio, '', $nombre)) ?: $id;
             $datos[$id] = [$anio, $periodo, $nombre];
             $usos["{$anio}-{$periodo}"] = ($usos["{$anio}-{$periodo}"] ?? 0) + 1;
@@ -278,6 +282,30 @@ final class GuaraniRestAdapter implements GuaraniAdapterInterface
         }
 
         return $this->claveMoodleCache[$dniClean] = $claves === [] ? null : (string) array_key_first($claves);
+    }
+
+    /**
+     * Año académico de un período lectivo, leído de la base de Guaraní (la API de /comisiones solo trae
+     * el nombre, p. ej. "2° Cuatrimestre"). Devuelve null si no hay conexión configurada o la consulta falla:
+     * en ese caso se usa el año del nombre o el actual (bin/check.php avisa si la consulta no funciona).
+     */
+    private function anioAcademico(string $periodoLectivoId): ?int
+    {
+        if (array_key_exists($periodoLectivoId, $this->anioCache)) {
+            return $this->anioCache[$periodoLectivoId];
+        }
+        if ($this->config->guaraniDbDsn === '') {
+            return $this->anioCache[$periodoLectivoId] = null;
+        }
+        try {
+            $stmt = $this->db()->prepare($this->config->guaraniDbAnioSql);
+            $stmt->execute(['periodo' => $periodoLectivoId]);
+            $valor = $stmt->fetchColumn();
+        } catch (\Throwable) {
+            $valor = false;
+        }
+        $anio = is_numeric($valor) && (int) $valor >= 1900 ? (int) $valor : null;
+        return $this->anioCache[$periodoLectivoId] = $anio;
     }
 
     public function registraVinculos(): bool
