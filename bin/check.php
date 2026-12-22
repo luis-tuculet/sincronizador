@@ -169,26 +169,25 @@ if ($config->guaraniApiUrl === '' || $config->guaraniApiUser === '') {
         }
 
         if ($dni !== '') {
-            // Guaraní busca por país + tipo + número de documento, o por usuario: se prueban las formas posibles
-            $formas = ['usuario' => ['usuario' => $dni]];
-            if ($config->guaraniDocPais !== '' && $config->guaraniDocTipo !== '') {
-                $formas = ['documento (GUARANI_DOC_PAIS/TIPO)' => ['pais' => $config->guaraniDocPais, 'tipo_documento' => $config->guaraniDocTipo, 'numero_documento' => $dni]] + $formas;
-            }
+            // El id de persona se busca en la base (GET /personas pide país + tipo + número, que varían por persona)
             $personaId = null;
-            foreach ($formas as $nombreForma => $query) {
-                [$st, $personas] = $guarani('/personas', $query);
-                if ($st === 200 && isset($personas[0]['persona'])) {
-                    $ok("GET /personas por {$nombreForma}: encontrada");
-                    $personaId ??= (string) $personas[0]['persona'];
-                } elseif ($st === 200 || $st === 404) {
-                    $warn("GET /personas por {$nombreForma}: no la encontró");
-                } else {
-                    $warn("GET /personas por {$nombreForma}: HTTP {$st}" . $detalle($personas));
+            if ($config->guaraniDbDsn !== '') {
+                try {
+                    $pdoP = new PDO($config->guaraniDbDsn, $config->guaraniDbUser, $config->guaraniDbPassword, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+                    $stmt = $pdoP->prepare($config->guaraniDbPersonaSql);
+                    $stmt->execute(['dni' => $dni]);
+                    $ids = array_values(array_unique(array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN))));
+                    match (count($ids)) {
+                        0 => $warn('ese DNI no existe en la base de Guaraní'),
+                        1 => $ok('persona encontrada en la base de Guaraní'),
+                        default => $fail('hay ' . count($ids) . ' personas con ese número de documento (distinto país o tipo)'),
+                    };
+                    $personaId = $ids[0] ?? null;
+                } catch (Throwable $e) {
+                    $fail('búsqueda de la persona en la base de Guaraní: ' . $e->getMessage());
                 }
             }
-            if ($personaId === null) {
-                $fail('GET /personas: no se encontró la persona por ninguna forma (configurar GUARANI_DOC_PAIS y GUARANI_DOC_TIPO)');
-            } else {
+            if ($personaId !== null) {
                 [$st, $dp] = $guarani('/personas/' . rawurlencode($personaId) . '/datospersonales');
                 $st === 200 ? $ok('GET /personas/{id}/datospersonales') : $fail("GET /personas/{id}/datospersonales: HTTP {$st}" . $detalle($dp));
             }

@@ -7,13 +7,13 @@ El código está en `src/Adapters/Guarani/GuaraniRestAdapter.php`.
 
 | Dato | Endpoint | Notas |
 |---|---|---|
-| Ciclos lectivos | `GET /comisiones` (paginado) | No hay endpoint de períodos. Se arman con el `periodo_lectivo` de las comisiones. El año académico no viene en la API ("2° Cuatrimestre"): se lee de la base (`GUARANI_DB_ANIO_SQL`). |
+| Ciclos lectivos | `GET /comisiones` (paginado) | No hay endpoint de períodos y `PeriodoLectivo` solo tiene id y nombre (revisado en el swagger completo). Se arman con el `periodo_lectivo` de las comisiones. El año académico no viene en la API ("2° Cuatrimestre"): se lee de la base (`GUARANI_DB_ANIO_SQL`). |
 | Materias | `GET /comisiones` | La `actividad` (`codigo`, `nombre`) de cada comisión. El id de materia es el **código** de actividad. |
 | Comisiones | `GET /comisiones` | Solo devuelve comisiones **activas**. Se lee una vez por ejecución y se filtra en memoria. |
 | Estudiantes de una comisión | `GET /inscripciones?comision=X&estado_inscripcion=AP` | Inscripciones vigentes (`sga_insc_cursada`). Vigente = estado en `GUARANI_ESTADOS_INSCRIPCION_ACTIVOS` (por defecto `A`). Quien no aparece (baja o cambio de comisión) se desmatricula del aula. |
 | Docentes de una comisión | `GET /comisiones/{id}/docentes` | Solo si el período lectivo está activo. El rol depende de `responsabilidad` (ver `GUARANI_RESPONSABILIDADES_NO_EDITOR`). |
 | Email del docente | `GET /docentes/{id_docente}` | El listado de docentes de la comisión no trae email. Una llamada por docente, con cache. |
-| Usuario puntual por DNI | `GET /personas?pais=P&tipo_documento=T&numero_documento=X` (o `?usuario=DNI`) y `GET /personas/{persona}/datospersonales` | `/personas` solo trae email y teléfono; nombre y apellido salen de `datospersonales`. Con solo `numero_documento` devuelve HTTP 400: país y tipo van juntos (`GUARANI_DOC_PAIS`, `GUARANI_DOC_TIPO`). |
+| Usuario puntual por DNI | Base de solo lectura (id de persona por número de documento) y `GET /personas/{persona}/datospersonales` | `GET /personas` exige país + tipo + número de documento, que varían según la persona; por eso el id se busca en la base con las mismas columnas que la clave. Nombre, apellido y mail salen de `datospersonales`. |
 | Carrera de cada materia (opcional) | `GET /planes-versiones` y `GET /planes-versiones/{id}/actividades` | Solo con `GUARANI_RESOLVER_CARRERAS=true`: hace una llamada por versión de plan. Sirve para las subcategorías por carrera. |
 | Vínculo comisión ↔ aula de Moodle | `GET/POST /cursos`, `GET /cursos/{id}`, `PUT/DELETE /cursos/{id}/comisiones/{id}` | Un "curso" de Guaraní es un aula de Moodle (`id_curso_externo` = id del curso de Moodle) en la plataforma `GUARANI_PLATAFORMA_ID`. Si la comisión estaba en otra aula, se la saca de esa. **No guarda el grupo.** |
 | `clave_moodle` | **No está en la API** | Se lee por conexión de solo lectura a la base (`GUARANI_DB_*`). Consulta por defecto en `.env.example`, configurable con `GUARANI_DB_CLAVE_SQL`. |

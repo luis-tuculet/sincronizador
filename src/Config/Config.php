@@ -49,9 +49,6 @@ final class Config
         public readonly int $guaraniPageSize = 200,
         /** Resolver la carrera de cada materia con /planes-versiones (una llamada por versión de plan: lento) */
         public readonly bool $guaraniResolverCarreras = false,
-        /** Búsqueda de personas por documento: Guaraní pide país y tipo junto al número (vacío = buscar por usuario) */
-        public readonly string $guaraniDocPais = '',
-        public readonly string $guaraniDocTipo = '',
         /** Conexión PDO de SOLO LECTURA a la base de Guaraní: la API REST no expone mdp_personas.clave_moodle */
         public readonly string $guaraniDbDsn = '',
         public readonly string $guaraniDbUser = '',
@@ -60,6 +57,8 @@ final class Config
         public readonly string $guaraniDbClaveSql = self::DEFAULT_CLAVE_SQL,
         /** Consulta que devuelve el año académico de un período lectivo (parámetro :periodo) */
         public readonly string $guaraniDbAnioSql = self::DEFAULT_ANIO_SQL,
+        /** Consulta que devuelve el id de persona de un DNI (parámetro :dni), para acciones individuales */
+        public readonly string $guaraniDbPersonaSql = self::DEFAULT_PERSONA_SQL,
     ) {
     }
 
@@ -71,6 +70,11 @@ final class Config
     public const DEFAULT_ANIO_SQL = 'SELECT p.anio_academico FROM negocio.sga_periodos_lectivos pl '
         . 'JOIN negocio.sga_periodos p ON p.periodo = pl.periodo '
         . 'WHERE pl.periodo_lectivo = :periodo';
+
+    /** Mismas columnas que la consulta de la clave (no hace falta otro permiso) */
+    public const DEFAULT_PERSONA_SQL = 'SELECT p.persona FROM negocio.mdp_personas p '
+        . 'JOIN negocio.mdp_personas_documentos d ON d.documento = p.documento_principal '
+        . 'WHERE d.nro_documento = :dni';
 
     /** @return string[] */
     private static function csv(string $value): array
@@ -132,13 +136,12 @@ final class Config
             guaraniResponsabilidadesNoEditor: array_map('mb_strtolower', self::csv($env('GUARANI_RESPONSABILIDADES_NO_EDITOR', ''))),
             guaraniPageSize: max(20, min(1000, (int) $env('GUARANI_API_PAGE_SIZE', '200'))),
             guaraniResolverCarreras: strtolower($env('GUARANI_RESOLVER_CARRERAS', 'false')) === 'true',
-            guaraniDocPais: trim($env('GUARANI_DOC_PAIS', '')),
-            guaraniDocTipo: trim($env('GUARANI_DOC_TIPO', '')),
             guaraniDbDsn: $env('GUARANI_DB_DSN', ''),
             guaraniDbUser: $env('GUARANI_DB_USER', ''),
             guaraniDbPassword: $env('GUARANI_DB_PASSWORD', ''),
             guaraniDbClaveSql: trim($env('GUARANI_DB_CLAVE_SQL', '')) !== '' ? $env('GUARANI_DB_CLAVE_SQL') : self::DEFAULT_CLAVE_SQL,
             guaraniDbAnioSql: trim($env('GUARANI_DB_ANIO_SQL', '')) !== '' ? $env('GUARANI_DB_ANIO_SQL') : self::DEFAULT_ANIO_SQL,
+            guaraniDbPersonaSql: self::DEFAULT_PERSONA_SQL,
         );
     }
 

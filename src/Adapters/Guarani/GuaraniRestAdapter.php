@@ -201,57 +201,44 @@ final class GuaraniRestAdapter implements GuaraniAdapterInterface
         if ($dniClean === '') {
             return null;
         }
-        $contacto = $this->buscarPersona($dniClean);
-        if ($contacto === null || !isset($contacto['persona'])) {
+        $personaId = $this->personaIdPorDni($dniClean);
+        if ($personaId === null) {
             return null;
         }
 
-        $datos = $this->requestOrNull('GET', '/personas/' . rawurlencode((string) $contacto['persona']) . '/datospersonales') ?? [];
+        $datos = $this->requestOrNull('GET', '/personas/' . rawurlencode($personaId) . '/datospersonales') ?? [];
         $persona = is_array($datos[0] ?? null) ? $datos[0] : $datos;
 
         return new Usuario(
             dni: $dniClean,
             nombre: (string) ($persona['nombres'] ?? ''),
             apellido: (string) ($persona['apellido'] ?? ''),
-            email: trim((string) ($persona['mail'] ?? '')) ?: trim((string) ($contacto['email'] ?? '')),
+            email: trim((string) ($persona['mail'] ?? '')),
             rol: 'student',
             activo: true,
         );
     }
 
     /**
-     * GET /personas exige país + tipo + número de documento juntos, o el usuario de Guaraní.
-     * Se prueba por documento (si GUARANI_DOC_PAIS y GUARANI_DOC_TIPO están configurados) y después por usuario = DNI.
-     *
-     * @return array<string, mixed>|null
+     * Id de persona de Guaraní a partir del número de documento.
+     * GET /personas exige país + tipo + número juntos (y varían según la persona), así que se busca el número
+     * en la base de solo lectura con las mismas columnas que ya usa la consulta de la clave.
+     * Sin base configurada, se prueba GET /personas?usuario=DNI.
      */
-    private function buscarPersona(string $dni): ?array
+    private function personaIdPorDni(string $dni): ?string
     {
-        $consultas = [];
-        if ($this->config->guaraniDocPais !== '' && $this->config->guaraniDocTipo !== '') {
-            $consultas[] = ['pais' => $this->config->guaraniDocPais, 'tipo_documento' => $this->config->guaraniDocTipo, 'numero_documento' => $dni];
+        if ($this->config->guaraniDbDsn === '') {
+            $filas = $this->requestOrNull('GET', '/personas', ['usuario' => $dni]);
+            return is_array($filas[0] ?? null) && isset($filas[0]['persona']) ? (string) $filas[0]['persona'] : null;
         }
-        $consultas[] = ['usuario' => $dni];
 
-        $ultimoError = null;
-        $errores = 0;
-        foreach ($consultas as $query) {
-            try {
-                $filas = $this->requestOrNull('GET', '/personas', $query);
-            } catch (\RuntimeException $e) {
-                $ultimoError = $e;
-                $errores++;
-                continue;
-            }
-            if (is_array($filas[0] ?? null) && isset($filas[0]['persona'])) {
-                return $filas[0];
-            }
+        $stmt = $this->db()->prepare($this->config->guaraniDbPersonaSql);
+        $stmt->execute(['dni' => $dni]);
+        $ids = array_values(array_unique(array_map('strval', $stmt->fetchAll(\PDO::FETCH_COLUMN))));
+        if (count($ids) > 1) {
+            throw new \RuntimeException("Hay más de una persona en Guaraní con documento {$dni} (distinto país o tipo): revisar a mano.");
         }
-        // Si todas las formas de búsqueda dieron error (no "no encontrada"), se informa el error.
-        if ($ultimoError !== null && $errores === count($consultas)) {
-            throw $ultimoError;
-        }
-        return null;
+        return $ids[0] ?? null;
     }
 
     /**
